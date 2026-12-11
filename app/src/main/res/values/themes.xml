@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Flexin" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fond</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+    <color name="fond">#FF070B14</color>
+</resources>

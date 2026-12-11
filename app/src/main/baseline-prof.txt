@@ -1,0 +1,5 @@
+# Profil de démarrage : tout le code de Flexin est compilé d'avance à l'installation
+# (les bibliothèques Compose, Media3… apportent leur propre profil).
+# Sans lui, une appli installée hors Play Store tourne d'abord en mode interprété : saccades les premières minutes.
+HSPLfr/benplex/flexin/**;->**(**)**
+Lfr/benplex/flexin/**;
