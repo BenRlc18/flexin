@@ -314,7 +314,7 @@ private fun PageProfils(a: List<Item>) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Qui regarde ?", color = Color(0xFFE8ECF6), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-                listOf("Léa" to false, "Max" to false, "Emma" to true, "Lucas" to true).forEachIndexed { k, (n, e) ->
+                listOf("Charles" to false, "Ben" to false, "Emma" to true, "Lucas" to true).forEachIndexed { k, (n, e) ->
                     Column(Modifier.width(52.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Image(url(a, k + 4), Modifier.size(46.dp).scale(if (k == 0) 1.12f else 1f).clip(CircleShape).then(if (k == 0) Modifier.border(2.dp, Color.White, CircleShape) else Modifier))
                         if (e) Text("ENFANT", color = Flex.Fond, fontSize = 6.sp, fontWeight = FontWeight.Black, modifier = Modifier.background(Flex.Etoile, RoundedCornerShape(3.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
@@ -328,7 +328,7 @@ private fun PageProfils(a: List<Item>) {
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.size(10.dp).border(1.5.dp, Color(0x99FFFFFF), RoundedCornerShape(2.dp)))
-                Text("Toujours lancer ce profil (Léa)", color = Color(0xFFB9C3D6), fontSize = 8.sp)
+                Text("Toujours lancer ce profil (Charles)", color = Color(0xFFB9C3D6), fontSize = 8.sp)
             }
             Text("Gérer les profils", color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.background(Color(0x1FFFFFFF), CircleShape).padding(horizontal = 14.dp, vertical = 5.dp))
         }

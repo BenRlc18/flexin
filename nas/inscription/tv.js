@@ -457,7 +457,7 @@ module.exports = function tv({ DATA, JF, log, send, limited, profils }) {
   }
   // Guide commun à tous : demandé avec le code d'un admin sur ce serveur, puis servi à tous les comptes
   const adminCode = (src) => Object.values(codes()).find(e => e.admin && e.sources[src.id])?.sources[src.id].code;
-  // Code utilisé pour la liste et le guide d'un serveur : celui d'un admin, partagé avec tous ;
+  // Code utilisé pour la liste et le guide d'un serveur : celui d'un admin (un admin), partagé avec tous ;
   // sans code admin sur ce serveur, celui du compte qui demande. Les autres comptes n'interrogent le serveur que
   // pour vérifier leur code (une fois) et pour regarder une chaîne.
   const codeListe = (src, codeCompte) => adminCode(src) || codeCompte;

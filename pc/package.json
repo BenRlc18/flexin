@@ -1,0 +1,7 @@
+{
+  "name": "flexin-pc",
+  "productName": "Flexin",
+  "version": "0.1.0",
+  "description": "Flexin pour PC : le site Flexin en plein écran, pilotable au clavier, à la télécommande ou à la manette comme sur la TV.",
+  "main": "main.js"
+}

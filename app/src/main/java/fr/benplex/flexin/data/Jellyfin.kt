@@ -178,6 +178,14 @@ private data class AuthRequest(@SerialName("Username") val username: String, @Se
 @Serializable
 private data class AuthUser(@SerialName("Id") val id: String, @SerialName("Name") val name: String)
 
+class QuickConnectCode(val code: String, val secret: String)
+
+@Serializable
+private data class QcInit(@SerialName("Secret") val secret: String, @SerialName("Code") val code: String)
+
+@Serializable
+private data class QcEtat(@SerialName("Authenticated") val authenticated: Boolean = false)
+
 @Serializable
 private data class AuthResult(@SerialName("AccessToken") val token: String, @SerialName("User") val user: AuthUser)
 
@@ -430,6 +438,26 @@ class JellyfinClient(val session: Session) {
         session.setCompte(res.user.id, res.user.name, res.token)
     }
 
+    /** Connexion par code (Quick Connect) : demande un code à afficher sur la TV. */
+    suspend fun quickConnectDemarrer(): QuickConnectCode = try {
+        json.decodeFromString<QcInit>(call("POST", "/QuickConnect/Initiate")).let { QuickConnectCode(it.code, it.secret) }
+    } catch (e: java.io.IOException) {
+        throw java.io.IOException(if (e.message == "Identifiants refusés") "La connexion par code est désactivée sur ce serveur." else e.message ?: "Connexion impossible")
+    }
+
+    suspend fun quickConnectAutorise(secret: String): Boolean =
+        json.decodeFromString<QcEtat>(call("GET", "/QuickConnect/Connect?secret=$secret")).authenticated
+
+    /** Le code a été validé sur un autre appareil : ouvre la session du compte. */
+    suspend fun loginQuickConnect(secret: String) {
+        session.token = null
+        val res: AuthResult = json.decodeFromString(call("POST", "/Users/AuthenticateWithQuickConnect", "{\"Secret\":\"$secret\"}"))
+        session.token = res.token
+        session.userId = res.user.id
+        session.userName = res.user.name
+        session.setCompte(res.user.id, res.user.name, res.token)
+    }
+
     suspend fun views(): List<Item> = get<ItemPage>("/Users/$uid/Views").items
 
     suspend fun resume(): List<Item> =
@@ -550,14 +578,13 @@ class JellyfinClient(val session: Session) {
 
     /** Plusieurs bibliothèques mélangées, triées par titre (Films = films + animation + anime…). */
     suspend fun browse(parentIds: List<String>): List<Item> {
-        val c = java.text.Collator.getInstance(java.util.Locale.FRENCH).apply { strength = java.text.Collator.PRIMARY }
         return parentIds.flatMap { library(it) }.distinctBy { it.id }
             // Un même titre présent dans deux dossiers (ou deux versions) : on garde la meilleure qualité
             // (sans identifiant TMDB ni année, on ne devine rien : deux titres de même nom restent séparés)
             .groupBy { (it.providerIds["Tmdb"]?.let { t -> "${it.type}|$t" }) ?: it.year?.let { y -> "${it.type}|${it.name.lowercase()}|$y" } ?: it.id }
             .values.map { v -> v.minByOrNull { it.rangQualite }!! }
             .let { l -> if (session.enfant) l.filter { it.convientAuxPetits } else l }
-            .sortedWith { a, b -> c.compare(a.name, b.name) }
+            .sortedWith { a, b -> cleTri(a.name).compareTo(cleTri(b.name)) }
     }
 
     suspend fun favorites(): List<Item> =
@@ -573,8 +600,25 @@ class JellyfinClient(val session: Session) {
     /** Toute une rubrique, gardée 10 minutes en mémoire (préchargée depuis l’accueil). Qualité : voir [chargerBibliotheque]. */
     suspend fun library(parentId: String): List<Item> {
         val cle = "$uid|$parentId"
-        synchronized(bibliotheques) { bibliotheques[cle] }?.let { (at, l) -> if (System.currentTimeMillis() - at < 600_000) return l }
-        return chargerBibliotheque(parentId).also { l -> synchronized(bibliotheques) { bibliotheques[cle] = System.currentTimeMillis() to l } }
+        val connu = synchronized(bibliotheques) { bibliotheques[cle] }
+        if (connu != null) {
+            val age = System.currentTimeMillis() - connu.first
+            if (age < 600_000) return connu.second
+            // Liste un peu ancienne : affichée tout de suite, rafraîchie en arrière-plan pour la prochaine ouverture
+            if (age < 6 * 3_600_000L) { rafraichir(cle, parentId); return connu.second }
+        }
+        return rafraichir(cle, parentId).await()
+    }
+
+    private val enCours = HashMap<String, kotlinx.coroutines.Deferred<List<Item>>>()
+
+    /** Un seul chargement à la fois par rubrique : l'ouverture pendant le préchargement attend le même résultat. */
+    private fun rafraichir(cle: String, parentId: String): kotlinx.coroutines.Deferred<List<Item>> = synchronized(enCours) {
+        enCours[cle]?.takeIf { it.isActive } ?: kotlinx.coroutines.GlobalScope.async(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                chargerBibliotheque(parentId).also { l -> synchronized(bibliotheques) { bibliotheques[cle] = System.currentTimeMillis() to l } }
+            } finally { synchronized(enCours) { enCours.remove(cle) } }
+        }.also { enCours[cle] = it }
     }
 
     /**
@@ -739,4 +783,12 @@ fun formatMinutes(min: Int): String = if (min >= 60) "${min / 60} h ${"%02d".for
 /** Passage d'un épisode ou d'un film, en millisecondes. */
 data class Segment(val kind: Kind, val start: Long, val end: Long) {
     enum class Kind { Intro, Recap, Outro }
+}
+
+private val ACCENTS = Regex("\\p{M}+")
+private val clesTri = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+/** Clé de tri d'un titre (sans accents ni majuscules), calculée une fois : le Collator est très lent sur Fire Stick. */
+fun cleTri(titre: String): String = clesTri.getOrPut(titre) {
+    java.text.Normalizer.normalize(titre, java.text.Normalizer.Form.NFD).replace(ACCENTS, "").lowercase()
 }

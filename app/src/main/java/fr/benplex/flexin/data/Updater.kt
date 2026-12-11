@@ -40,6 +40,9 @@ object Updater {
         private set
     var error by mutableStateOf<String?>(null)
         private set
+    /** La fenêtre « mise à jour disponible » n'est proposée qu'une fois par ouverture de l'appli. */
+    var proposee = false
+
     private var lastCheck = 0L
 
     val available get() = latest?.let { newer(it, BuildConfig.VERSION_NAME) } == true

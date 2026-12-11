@@ -32,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.activity.compose.BackHandler
@@ -109,9 +110,10 @@ fun LoginScreen(onLoggedIn: () -> Unit, onRegister: () -> Unit) {
     var backdrops by remember { mutableStateOf(api.session.loginBackdrops) }
     var bgIndex by remember { mutableIntStateOf(0) }
     var advanced by remember { mutableStateOf(false) }
+    var parCode by remember { mutableStateOf(false) }
     var isDefault by remember { mutableStateOf(api.session.isDefaultServer) }
     var serverHost by remember { mutableStateOf(api.session.server.substringAfter("://")) }
-    BackHandler(enabled = advanced) { advanced = false }
+    BackHandler(enabled = advanced || parCode) { advanced = false; parCode = false }
 
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     LaunchedEffect(Unit) {
@@ -175,6 +177,10 @@ fun LoginScreen(onLoggedIn: () -> Unit, onRegister: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FlexinLogo(height = 48.dp)
+            if (parCode) {
+                QrLoginPanel(onLoggedIn = onLoggedIn, onBack = { parCode = false })
+                return@Column
+            }
             if (advanced) {
                 ServerPanel(
                     isDefault = isDefault,
@@ -205,6 +211,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onRegister: () -> Unit) {
                 // Les codes d'invitation ne fonctionnent que sur le serveur de benplex
                 if (isDefault) PillButton("Créer un compte", Icons.Filled.PersonAdd, onRegister)
             }
+            PillButton("Se connecter avec un code (QR code)", Icons.Filled.QrCode2, { parCode = true })
             SmallLink("Options avancées") { advanced = true }
         }
     }

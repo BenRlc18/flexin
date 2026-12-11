@@ -106,7 +106,7 @@ module.exports = function profils({ DATA, JF, jf, log, send }) {
   });
 
   const nomOk = (s) => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim().slice(0, 20);
-  // Nom Jellyfin (unique, caractères acceptés par Jellyfin) : « Compte - Léa »
+  // Nom Jellyfin (unique, caractères acceptés par Jellyfin) : « BenRlc - Léa »
   function nomJellyfin(compteNom, nom, pris) {
     const base = `${compteNom} - ${nom}`.replace(/[^\p{L}\p{N} ._@'-]/gu, '').slice(0, 60).trim();
     let n = base, k = 2;

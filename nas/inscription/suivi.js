@@ -1,5 +1,5 @@
 // Flexin — suivi dans Home Assistant : les événements importants partent vers un webhook local de HA
-// (automatisation « flexin_suivi »), qui les envoie en notification sur le téléphone de l'admin.
+// (automatisation « flexin_suivi_ben »), qui les envoie en notification sur l'iPhone de Ben seulement.
 // Identifiant secret du webhook dans /data/ha-webhook ; sans lui, rien n'est envoyé.
 const fs = require('fs');
 

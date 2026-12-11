@@ -1,4 +1,4 @@
-// Flexin — Dashboard des admins (admins seulement) : comptes, appareils, lectures en cours, actions.
+// Flexin — Dashboard des admins (les admins seulement) : comptes, appareils, lectures en cours, actions.
 // Réservé aux comptes de ADMINS (identifiants Jellyfin) et à leurs profils adultes : tout autre appelant reçoit 403,
 // même s'il connaît l'adresse. Les données viennent de Jellyfin (utilisateurs, appareils, sessions), du fichier des
 // profils et des codes d'invitation.
@@ -10,6 +10,7 @@
 const fs = require('fs');
 const crypto = require('crypto');
 
+const ADMIN_PRINCIPAL = process.env.ADMIN_PRINCIPAL || '';
 const ADMINS = (process.env.ADMINS || '').split(',');
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -69,7 +70,7 @@ module.exports = function admin({ DATA, jf, log, send, profils, cast, readCodes,
   function invitation(nom) {
     for (const [k, v] of Object.entries(readCodes())) {
       const u = (v.used || []).find(x => x.username.toLowerCase() === nom.toLowerCase());
-      // Note « invitation de X » : par = X ; une autre note est gardée telle quelle
+      // Note « invitation de Ben » : par = Ben ; une autre note est gardée telle quelle
       if (u) { const mm = /^invitation de (.+)$/i.exec(v.note || ''); return { code: `FLX-${k.slice(3, 7)}-${k.slice(7)}`, par: mm ? mm[1] : null, note: mm ? null : (v.note || null), le: u.at }; }
     }
     return null;
@@ -332,7 +333,7 @@ module.exports = function admin({ DATA, jf, log, send, profils, cast, readCodes,
           if (x) await jf('POST', `/Users/${uid}/Policy`, { ...x.Policy, IsDisabled: coupe });
         }
         log(`dashboard : ${qui} ${coupe ? 'suspend' : 'réactive'} le compte ${compte.Name}`);
-        if (qui !== (process.env.ADMIN_PRINCIPAL || '')) notifier('Flexin : Dashboard', `${qui} a ${coupe ? 'suspendu' : 'réactivé'} le compte ${compte.Name}.`);
+        if (qui !== ADMIN_PRINCIPAL) notifier('Flexin : Dashboard', `${qui} a ${coupe ? 'suspendu' : 'réactivé'} le compte ${compte.Name}.`);
         return send(res, 200, { ok: true, suspendu: coupe });
       }
       // Déconnecter un appareil ({appareil}) ou tous : son jeton est révoqué, l'appli redemande la connexion
@@ -360,7 +361,7 @@ module.exports = function admin({ DATA, jf, log, send, profils, cast, readCodes,
         await jf('DELETE', `/Users/${id}`);
         await profils.oublier(id);
         log(`dashboard : ${qui} supprime le compte ${compte.Name} (${ids.length - 1} profil(s))`);
-        if (qui !== (process.env.ADMIN_PRINCIPAL || '')) notifier('Flexin : Dashboard', `${qui} a supprimé le compte ${compte.Name}.`);
+        if (qui !== ADMIN_PRINCIPAL) notifier('Flexin : Dashboard', `${qui} a supprimé le compte ${compte.Name}.`);
         return send(res, 200, { ok: true });
       }
     }

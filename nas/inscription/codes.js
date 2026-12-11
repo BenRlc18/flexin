@@ -4,7 +4,7 @@
 //   node codes.js supprimer CODE                               supprime un code
 const fs = require('fs');
 const crypto = require('crypto');
-const CODES = `${process.env.DATA_DIR || '/data'}/codes.json`;
+const CODES = `${process.env.DATA_DIR || '/mnt/user/appdata/flexin-inscription/data'}/codes.json`;
 const read = () => (fs.existsSync(CODES) ? JSON.parse(fs.readFileSync(CODES, 'utf8')) : {});
 const write = (c) => { fs.writeFileSync(CODES + '.tmp', JSON.stringify(c, null, 2)); fs.renameSync(CODES + '.tmp', CODES); };
 // Sans 0/O/1/I pour éviter les confusions à la télécommande

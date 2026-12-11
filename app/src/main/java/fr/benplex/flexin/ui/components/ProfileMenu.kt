@@ -159,7 +159,7 @@ private fun MenuPanel(onAction: (ProfileAction) -> Unit) {
             val mark = Modifier.focusRequester(first).onFocusChanged { if (it.isFocused) focused = true }
             if (!confirm) {
                 if (fr.benplex.flexin.data.Profiles.available) MenuItem("Changer de profil", Icons.Filled.People, mark) { onAction(ProfileAction.Profils) }
-                // Dashboard : admins seulement (le serveur refuse les autres comptes)
+                // Dashboard : les admins seulement (le serveur refuse les autres comptes)
                 if (fr.benplex.flexin.data.Admin.visible) MenuItem("Dashboard", Icons.Filled.Dashboard) { onAction(ProfileAction.Dashboard) }
                 MenuItem("Compte", Icons.Filled.Person, if (fr.benplex.flexin.data.Profiles.available) Modifier else mark) { onAction(ProfileAction.Compte) }
                 MenuItem("Paramètres", Icons.Filled.Settings) { onAction(ProfileAction.Parametres) }

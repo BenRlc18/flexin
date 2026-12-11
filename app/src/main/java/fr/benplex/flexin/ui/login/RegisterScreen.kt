@@ -85,7 +85,7 @@ fun RegisterScreen(onLoggedIn: () -> Unit, onBack: () -> Unit) {
         ) {
             FlexinLogo(height = 40.dp)
             Text("Créer un compte", color = Color.White, fontSize = 18.sp)
-            Text("Il te faut un code d’invitation, demande-le à un administrateur.", color = Flex.TexteDoux, fontSize = 12.sp)
+            Text("Il te faut un code d’invitation, demande-le à l’administrateur.", color = Flex.TexteDoux, fontSize = 12.sp)
             Field("Code d’invitation", code, { code = it.uppercase() }, KeyboardType.Ascii, Modifier.focusRequester(first))
             Field("Nom d’utilisateur", user, { user = it }, KeyboardType.Text)
             Field(

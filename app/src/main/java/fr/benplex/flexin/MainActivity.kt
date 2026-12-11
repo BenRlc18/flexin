@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.People
 import fr.benplex.flexin.ui.components.BoutonDialogue
 import fr.benplex.flexin.ui.components.ConfirmDialog
@@ -83,6 +85,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Flexin.init(this)
         fr.benplex.flexin.data.TvCaps.init(this)
+        // TV : interface à la télécommande, en paysage. Téléphone / tablette : interface tactile, rotation libre.
+        val telephone = fr.benplex.flexin.ui.phone.Appareil.telephone(this)
+        fr.benplex.flexin.data.LiveTv.appareilSeulement = telephone
+        requestedOrientation = if (telephone) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 
         setContent {
             FlexinTheme {
@@ -127,6 +133,14 @@ class MainActivity : ComponentActivity() {
                     Flexin.api.session.logout()
                     fr.benplex.flexin.data.LiveTv.reset()
                     nav.navigate("login") { popUpTo(0) { inclusive = true } }
+                }
+                // Barre du bas du téléphone : la rubrique choisie, ou « Plus »
+                val onTab = { t: fr.benplex.flexin.ui.phone.PTab ->
+                    if (ready()) {
+                        if (t.section != null) openSection(t.section)
+                        else nav.navigate("profile") { popUpTo("home"); launchSingleTop = true }
+                    }
+                    Unit
                 }
                 // Menu de la pastille de profil : Compte, Paramètres, Déconnexion (confirmée dans le menu)
                 val onProfile = { a: ProfileAction ->
@@ -185,13 +199,15 @@ class MainActivity : ComponentActivity() {
                         popExitTransition = { fadeOut(tween(250)) },
                     ) {
                         composable("login") {
-                            LoginScreen(
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneLogin(onLoggedIn = { afterLogin() }, onRegister = { if (ready()) nav.navigate("register") })
+                            else LoginScreen(
                                 onLoggedIn = { afterLogin() },
                                 onRegister = { if (ready()) nav.navigate("register") },
                             )
                         }
                         composable("register") { e ->
-                            RegisterScreen(
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneRegister(onLoggedIn = { afterLogin() }, onBack = { back(e) })
+                            else RegisterScreen(
                                 onLoggedIn = { afterLogin() },
                                 onBack = { back(e) },
                             )
@@ -200,7 +216,12 @@ class MainActivity : ComponentActivity() {
                             "who?auto={auto}",
                             arguments = listOf(navArgument("auto") { type = NavType.BoolType; defaultValue = false }),
                         ) { e ->
-                            WhoScreen(
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneWho(
+                                auto = e.arguments?.getBoolean("auto") ?: false,
+                                onChosen = { if (!Cast.enCours) nav.navigate("home") { popUpTo(0) { inclusive = true } } },
+                                onEdit = { id -> if (ready()) nav.navigate("profil?id=${id.orEmpty()}") },
+                                onSetup = { id -> nav.navigate("profil?id=$id") },
+                            ) else WhoScreen(
                                 auto = e.arguments?.getBoolean("auto") ?: false,
                                 // Nouveau profil : l'accueil repart de zéro (ses reprises, sa liste)
                                 // Pendant un cast, l'envoi choisit lui-même le profil et l'écran
@@ -213,7 +234,11 @@ class MainActivity : ComponentActivity() {
                         composable(
                             "profil?id={id}",
                             arguments = listOf(navArgument("id") { type = NavType.StringType; defaultValue = "" }),
-                        ) { e -> ProfileEditScreen(e.arguments?.getString("id")?.takeIf { it.isNotBlank() }, onDone = { back(e) }) }
+                        ) { e ->
+                            val pid = e.arguments?.getString("id")?.takeIf { it.isNotBlank() }
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneProfilEdit(pid, onDone = { back(e) })
+                            else ProfileEditScreen(pid, onDone = { back(e) })
+                        }
                         composable("cast") {
                             Box(Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) {
                                 androidx.tv.material3.Text("Lecture envoyée depuis le téléphone…", color = Flex.TexteDoux)
@@ -249,6 +274,44 @@ class MainActivity : ComponentActivity() {
                                     onDismiss = fermer,
                                 )
                             }
+                            // Nouvelle version disponible : proposée une fois par ouverture de l'appli, après le choix du profil
+                            var majOuverte by remember { mutableStateOf(false) }
+                            var majLancee by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) {
+                                if (fr.benplex.flexin.data.Updater.proposee) return@LaunchedEffect
+                                runCatching { fr.benplex.flexin.data.Updater.check() }
+                                if (!fr.benplex.flexin.data.Updater.available) return@LaunchedEffect
+                                repeat(60) {
+                                    if (Cast.enCours || nav.currentBackStackEntry?.destination?.route != "home") return@LaunchedEffect
+                                    if (annonces.isEmpty() && !Tutoriel.ouvert) {
+                                        fr.benplex.flexin.data.Updater.proposee = true
+                                        majOuverte = true
+                                        return@LaunchedEffect
+                                    }
+                                    delay(1_000)
+                                }
+                            }
+                            // Le téléchargement terminé (ou échoué), la fenêtre se ferme
+                            LaunchedEffect(fr.benplex.flexin.data.Updater.progress) {
+                                if (majLancee && fr.benplex.flexin.data.Updater.progress == null) { majOuverte = false; majLancee = false }
+                            }
+                            if (majOuverte) {
+                                val upd = fr.benplex.flexin.data.Updater
+                                val p = upd.progress
+                                ConfirmDialog(
+                                    "Mise à jour disponible",
+                                    if (p != null) "Téléchargement… ${(p * 100).toInt()} %"
+                                    else "La v${upd.latest} est prête (tu as la v${fr.benplex.flexin.BuildConfig.VERSION_NAME}).",
+                                    if (p != null) emptyList() else listOf(
+                                        BoutonDialogue("Mettre à jour", Icons.Filled.SystemUpdate, primary = true) {
+                                            upd.install(this@MainActivity)
+                                            if (upd.progress != null) majLancee = true else majOuverte = false
+                                        },
+                                        BoutonDialogue("Plus tard", Icons.Filled.Close) { majOuverte = false },
+                                    ),
+                                    onDismiss = { if (p == null) majOuverte = false },
+                                )
+                            }
                             // Retour sur l'accueil : on demande au lieu de fermer l'appli d'un coup
                             var quitter by remember { mutableStateOf(false) }
                             BackHandler { quitter = true }
@@ -268,7 +331,8 @@ class MainActivity : ComponentActivity() {
                                     onDismiss = fermer,
                                 )
                             }
-                            HomeScreen(
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneHome(openDetails, play, onTab)
+                            else HomeScreen(
                                 openDetails = openDetails,
                                 play = play,
                                 openSection = openSection,
@@ -276,16 +340,34 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         Section.entries.filter { it.route.startsWith("section/") }.forEach { s ->
-                            composable(s.route) { SectionScreen(s, openSection, openDetails, onProfile) }
+                            composable(s.route) {
+                                if (telephone) fr.benplex.flexin.ui.phone.PhoneSection(s, openDetails, onTab)
+                                else SectionScreen(s, openSection, openDetails, onProfile)
+                            }
                         }
-                        composable("live") { LiveScreen(openSection, onProfile, play = { id -> if (ready()) nav.navigate("live/$id") }) }
+                        composable("live") {
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneLive(onPlay = { id -> if (ready()) nav.navigate("live/$id") }, onTab = onTab)
+                            else LiveScreen(openSection, onProfile, play = { id -> if (ready()) nav.navigate("live/$id") })
+                        }
                         composable("live/{id}") { e ->
                             val id = e.arguments?.getString("id")?.toIntOrNull()
+                            if (telephone) DisposableEffect(Unit) {
+                                fr.benplex.flexin.ui.phone.Appareil.lecteur(this@MainActivity, true)
+                                onDispose { fr.benplex.flexin.ui.phone.Appareil.lecteur(this@MainActivity, false) }
+                            }
                             if (id == null) LaunchedEffect(Unit) { back(e) }
                             else LivePlayerScreen(id, onExit = { back(e) })
                         }
-                        composable("search") { SearchScreen(openSection, openDetails, onProfile) }
-                        composable("profile") { e -> ProfileScreen(
+                        composable("search") {
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneSearch(openDetails, onTab)
+                            else SearchScreen(openSection, openDetails, onProfile)
+                        }
+                        composable("profile") { e ->
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneMore(
+                                openSection = openSection,
+                                onLive = { if (ready()) nav.navigate("live") { launchSingleTop = true } },
+                                onProfile = onProfile, onTab = onTab,
+                            ) else ProfileScreen(
                             onLogout = logout, onBack = { back(e) },
                             onProfils = { nav.navigate("who?auto=false") { launchSingleTop = true } },
                             onDashboard = { nav.navigate("dashboard") { launchSingleTop = true } },
@@ -294,7 +376,8 @@ class MainActivity : ComponentActivity() {
                         composable("account") { AccountScreen() }
                         composable("dashboard") { e -> fr.benplex.flexin.ui.admin.DashboardScreen(onBack = { back(e) }) }
                         composable("details/{id}") { e ->
-                            DetailsScreen(e.arguments?.getString("id").orEmpty(), openDetails, play, onBack = { back(e) }, playShuffle = playShuffle)
+                            if (telephone) fr.benplex.flexin.ui.phone.PhoneDetails(e.arguments?.getString("id").orEmpty(), openDetails, play, playShuffle, onBack = { back(e) })
+                            else DetailsScreen(e.arguments?.getString("id").orEmpty(), openDetails, play, onBack = { back(e) }, playShuffle = playShuffle)
                         }
                         composable(
                             "player/{id}?resume={resume}&shuffle={shuffle}&pos={pos}",
@@ -305,6 +388,10 @@ class MainActivity : ComponentActivity() {
                                 navArgument("pos") { type = NavType.LongType; defaultValue = -1L },
                             ),
                         ) { e ->
+                            if (telephone) DisposableEffect(Unit) {
+                                fr.benplex.flexin.ui.phone.Appareil.lecteur(this@MainActivity, true)
+                                onDispose { fr.benplex.flexin.ui.phone.Appareil.lecteur(this@MainActivity, false) }
+                            }
                             PlayerScreen(
                                 id = e.arguments?.getString("id").orEmpty(),
                                 resume = e.arguments?.getBoolean("resume") ?: true,
@@ -312,10 +399,10 @@ class MainActivity : ComponentActivity() {
                                 onExit = { back(e) },
                                 // Épisode suivant : remplace le lecteur en cours (Retour ramène à la fiche).
                                 // Enchaînement voulu : pas de garde-fou ici, mais seulement si ce lecteur est encore affiché
-                                onNext = { nextId ->
+                                onNext = { nextId, aleatoire ->
                                     if (nav.currentBackStackEntry?.id == e.id) {
                                         nav.popBackStack()
-                                        if (e.arguments?.getBoolean("shuffle") == true) shuffleNow(nextId) else playNow(nextId, true)
+                                        if (aleatoire) shuffleNow(nextId) else playNow(nextId, true)
                                     }
                                 },
                                 shuffle = e.arguments?.getBoolean("shuffle") ?: false,

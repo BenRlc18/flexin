@@ -13,8 +13,8 @@ android {
         applicationId = "fr.benplex.flexin"
         minSdk = 23
         targetSdk = 35
-        versionCode = 60
-        versionName = "0.20.4"
+        versionCode = 67
+        versionName = "0.22.0"
         buildConfigField("String", "DEFAULT_SERVER", "\"https://jellyfin.example.com\"")
         buildConfigField("String", "REGISTER_URL", "\"https://flexin.example.com/api/inscription\"")
     }
@@ -73,6 +73,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("com.google.zxing:core:3.5.3")
 
     implementation("androidx.media3:media3-exoplayer:1.5.0")
     implementation("androidx.media3:media3-exoplayer-hls:1.5.0")

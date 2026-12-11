@@ -4,7 +4,7 @@
 // Comptes : Seerr est relié à Plex, les comptes Flexin n'y existent pas. /data/seerr.json garde, pour chaque compte
 // Flexin (compte principal : ses profils demandent à son nom), l'utilisateur Seerr correspondant ; il est créé au
 // premier envoi (utilisateur local « Flexin · Nom », sans mot de passe) avec les droits [DROITS] : leurs demandes
-// attendent la validation d'un admin (onglet « Demandes d'ajout » du Dashboard).
+// attendent la validation de un admin (onglet « Demandes d'ajout » du Dashboard).
 // Suivi : chaque demande faite depuis Flexin est retenue (data/seerr.json « suivis ») ; toutes les 5 min, une demande
 // devenue disponible ou refusée crée une notification pour le compte qui l'a faite (affichée à l'ouverture de
 // l'appli ou du site, et tout de suite sur ses TV allumées).
@@ -94,7 +94,7 @@ module.exports = function seerr({ DATA, log, send, profils, notifier = () => {},
       };
     }));
   }
-  // Valider (accepter) ou refuser, au nom de l'admin qui clique (utilisateur Seerr de l'admin)
+  // Valider (accepter) ou refuser, au nom de l'admin qui clique 
   async function valider(rid, accepter, adminCompteId) {
     const sid = lire().comptes[adminCompteId];
     await api('POST', `/request/${rid}/${accepter ? 'approve' : 'decline'}`, undefined, sid);

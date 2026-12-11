@@ -52,6 +52,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import fr.benplex.flexin.ui.components.RankedPosterCard
 import fr.benplex.flexin.data.Item
+import fr.benplex.flexin.data.cleTri
 import fr.benplex.flexin.data.Q_1080
 import fr.benplex.flexin.data.Q_4K
 import fr.benplex.flexin.data.Q_IMAX
@@ -69,7 +70,6 @@ import fr.benplex.flexin.ui.components.TopBar
 import fr.benplex.flexin.ui.theme.Flex
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.text.Collator
 import java.util.Locale
 
 private fun isAnimation(view: Item) = view.name.contains("anim", ignoreCase = true)
@@ -86,7 +86,6 @@ enum class Tri(val libelle: String, val court: String) {
 /** Une rangée de la section : un titre et ses affiches ([classee] : numérotée, pour les tops). */
 data class Rayon(val titre: String, val items: List<Item>, val classee: Boolean = false)
 
-private val collator: Collator = Collator.getInstance(Locale.FRENCH).apply { strength = Collator.PRIMARY }
 
 /** Date de sortie comparable en texte (ISO), avec l'année de production en secours. */
 private fun Item.sortie(): String? = premiereDate ?: year?.let { "%04d".format(it) }
@@ -121,10 +120,10 @@ class SectionVm : ViewModel() {
         all.flatMap { it.genres.distinct() }
             .groupingBy { it }.eachCount()
             .toList()
-            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenComparator { a, b -> collator.compare(a.first, b.first) })
+            .sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenComparator { a, b -> cleTri(a.first).compareTo(cleTri(b.first)) })
 
     private fun trie(list: List<Item>): List<Item> {
-        val parTitre = Comparator<Item> { a, b -> collator.compare(a.name, b.name) }
+        val parTitre = Comparator<Item> { a, b -> cleTri(a.name).compareTo(cleTri(b.name)) }
         return when (tri) {
             Tri.Titre -> list.sortedWith(parTitre)
             Tri.Ajout -> list.sortedWith(compareBy<Item, String?>(nullsLast(reverseOrder())) { it.dateCreated }.then(parTitre))

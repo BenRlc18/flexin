@@ -52,6 +52,7 @@ import fr.benplex.flexin.ui.components.BoutonDialogue
 import fr.benplex.flexin.ui.components.ConfirmDialog
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.HighQuality
@@ -80,6 +81,10 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
@@ -146,7 +151,7 @@ private class Option(val label: String, val detail: String?, val selected: Boole
  */
 @OptIn(UnstableApi::class, ExperimentalTvMaterial3Api::class)
 @Composable
-fun PlayerScreen(id: String, resume: Boolean, onExit: () -> Unit, onNext: (String) -> Unit = {}, shuffle: Boolean = false, startMs: Long = -1L) {
+fun PlayerScreen(id: String, resume: Boolean, onExit: () -> Unit, onNext: (String, Boolean) -> Unit = { _, _ -> }, shuffle: Boolean = false, startMs: Long = -1L) {
     val api = Flexin.api
     val session = api.session
     val context = LocalContext.current
@@ -177,6 +182,8 @@ fun PlayerScreen(id: String, resume: Boolean, onExit: () -> Unit, onNext: (Strin
     var transcodeAudio by remember { mutableStateOf<Int?>(null) }
     // Séries : épisode suivant (bouton + enchaînement à la fin) ; intro / récap / générique repérés par le serveur
     var next by remember { mutableStateOf<Item?>(null) }
+    // Lecture aléatoire : activable à tout moment, reste active d'un épisode à l'autre jusqu'à sa désactivation
+    var shuffleOn by remember { mutableStateOf(shuffle) }
     var previous by remember { mutableStateOf<Item?>(null) }
     var segments by remember { mutableStateOf<List<Segment>>(emptyList()) }
     // Son coupé après un saut, jusqu'à la première image : sinon on entend le son avant de voir l'image
@@ -272,8 +279,17 @@ fun PlayerScreen(id: String, resume: Boolean, onExit: () -> Unit, onNext: (Strin
     }
     // Le lecteur est arrêté avant d'ouvrir l'autre épisode : il libère le décodeur vidéo matériel, que les petits
     // appareils (Fire TV Stick) n'ont souvent qu'en un exemplaire. Le nouvel épisode restait sinon sur un écran noir.
-    fun switchTo(other: Item?) { other?.let { player.stop(); onNext(it.id) } }
+    fun switchTo(other: Item?) { other?.let { player.stop(); onNext(it.id, shuffleOn) } }
     fun playNext() = switchTo(next)
+    // Effet immédiat : le « suivant » est retiré au sort (ou redevient l'épisode suivant) sans toucher à la lecture
+    fun toggleShuffle() {
+        shuffleOn = !shuffleOn
+        val cur = item
+        if (cur?.isEpisode == true) scope.launch {
+            next = runCatching { if (shuffleOn) cur.seriesId?.let { s -> api.randomEpisode(s, cur.id) } else api.nextEpisode(cur) }.getOrNull()
+        }
+        show()
+    }
     fun playPrevious() = switchTo(previous)
     fun togglePlay() { if (player.isPlaying) player.pause() else player.play(); show() }
     fun transcode(at: Long, audioIndex: Int? = transcodeAudio) {
@@ -340,10 +356,10 @@ fun PlayerScreen(id: String, resume: Boolean, onExit: () -> Unit, onNext: (Strin
         segments = api.segments(id)
         // Lecture aléatoire : le « suivant » est un autre épisode au hasard de la série
         if (it?.isEpisode == true) next = runCatching {
-            if (shuffle) it.seriesId?.let { s -> api.randomEpisode(s, it.id) } else api.nextEpisode(it)
+            if (shuffleOn) it.seriesId?.let { s -> api.randomEpisode(s, it.id) } else api.nextEpisode(it)
         }.getOrNull()
         // Épisode précédent (pas en lecture aléatoire, où il n'y a pas d'ordre)
-        if (it?.isEpisode == true && !shuffle) previous = runCatching { api.previousEpisode(it) }.getOrNull()
+        if (it?.isEpisode == true) previous = runCatching { api.previousEpisode(it) }.getOrNull()
     }
 
     DisposableEffect(player) {
@@ -515,6 +531,13 @@ fun PlayerScreen(id: String, resume: Boolean, onExit: () -> Unit, onNext: (Strin
         Modifier
             .fillMaxSize()
             .background(Color.Black)
+            // Écran tactile (téléphone) : un appui affiche/masque les commandes, double appui à gauche/droite = -10 s / +30 s
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { if (panel == null) { if (overlay) overlay = false else show() } },
+                    onDoubleTap = { o -> if (o.x < size.width / 2) seekBy(-10_000) else seekBy(30_000) },
+                )
+            }
             .onPreviewKeyEvent { e ->
                 if (e.key == Key.Back) {
                     // Seulement un appui commencé ici (pas le relâchement de l'appui qui a ouvert le lecteur)
@@ -570,7 +593,8 @@ fun PlayerScreen(id: String, resume: Boolean, onExit: () -> Unit, onNext: (Strin
                     onSeekTo = { t -> jump(t); show() }, onActivity = ::show,
                     onAudio = { panel = Panel.Audio }, onSubtitles = { panel = Panel.Subtitles }, onInfo = { panel = Panel.Info },
                     onQuality = { panel = Panel.Quality }, onNext = if (next != null) ::playNext else null,
-                    onPrevious = if (previous != null) ::playPrevious else null,
+                    shuffle = shuffleOn, onShuffle = if (item?.isEpisode == true) ::toggleShuffle else null,
+                    onPrevious = if (previous != null && !shuffleOn) ::playPrevious else null,
                     modifier = Modifier.align(Alignment.BottomStart),
                 )
             }
@@ -658,6 +682,7 @@ private fun Controls(
     onSeek: (Long) -> Unit, onSeekTo: (Long) -> Unit, onActivity: () -> Unit, onTogglePlay: () -> Unit,
     onAudio: () -> Unit, onSubtitles: () -> Unit, onInfo: () -> Unit,
     onQuality: () -> Unit, onNext: (() -> Unit)?, onPrevious: (() -> Unit)?,
+    shuffle: Boolean, onShuffle: (() -> Unit)?,
     modifier: Modifier,
 ) {
     Column(
@@ -679,12 +704,13 @@ private fun Controls(
                 )
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.Filled.Replay10, { onSeek(-10_000) })
             RoundButton(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, onTogglePlay, Modifier.focusRequester(playFocus), big = true, loading = loading)
             RoundButton(Icons.Filled.Forward30, { onSeek(30_000) })
-            onPrevious?.let { ChipButton("Épisode précédent", Icons.Filled.SkipPrevious, it) }
-            onNext?.let { ChipButton("Épisode suivant", Icons.Filled.SkipNext, it) }
+            onPrevious?.let { ChipButton("Précédent", Icons.Filled.SkipPrevious, it) }
+            onNext?.let { ChipButton("Suivant", Icons.Filled.SkipNext, it) }
+            onShuffle?.let { ChipButton("Aléatoire", Icons.Filled.Shuffle, it, active = shuffle) }
             Spacer(Modifier.weight(1f))
             ChipButton("Audio", Icons.Filled.MusicNote, onAudio)
             ChipButton("Sous-titres", Icons.Filled.Subtitles, onSubtitles)
@@ -750,7 +776,20 @@ private fun SeekBar(
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(20.dp)
+                .height(28.dp)
+                // Écran tactile : toucher ou faire glisser la barre déplace le point, le film saute au lever du doigt
+                .pointerInput(duration) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        fun at(x: Float) { if (duration > 0) { scrub = (x / size.width * duration).toLong().coerceIn(0L, duration); onActivity() } }
+                        at(down.position.x)
+                        do {
+                            val ev = awaitPointerEvent()
+                            ev.changes.firstOrNull()?.let { c -> if (c.pressed) { at(c.position.x); c.consume() } }
+                        } while (ev.changes.any { it.pressed })
+                        commit()
+                    }
+                }
                 .onFocusChanged { focused = it.isFocused; if (!it.isFocused && scrub != null) commit() }
                 .onKeyEvent { e ->
                     val ne = e.nativeKeyEvent
@@ -819,11 +858,11 @@ private fun RoundButton(icon: ImageVector, onClick: () -> Unit, modifier: Modifi
             focusedContentColor = Flex.Fond,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
-        modifier = modifier.size(if (big) 52.dp else 42.dp),
+        modifier = modifier.size(if (big) 46.dp else 36.dp),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            if (loading) Spinner(Modifier.size(if (big) 26.dp else 20.dp))
-            else Icon(icon, contentDescription = null, modifier = Modifier.size(if (big) 28.dp else 22.dp))
+            if (loading) Spinner(Modifier.size(if (big) 22.dp else 18.dp))
+            else Icon(icon, contentDescription = null, modifier = Modifier.size(if (big) 24.dp else 19.dp))
         }
     }
 }
@@ -844,19 +883,19 @@ private fun Spinner(modifier: Modifier) {
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-private fun ChipButton(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun ChipButton(label: String, icon: ImageVector, onClick: () -> Unit, active: Boolean = false) {
     Surface(
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color(0x29FFFFFF), contentColor = Color.White,
+            containerColor = if (active) Flex.Accent else Color(0x29FFFFFF), contentColor = if (active) Flex.Fond else Color.White,
             focusedContainerColor = Color.White, focusedContentColor = Flex.Fond,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
     ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(14.dp))
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
         }
     }
 }

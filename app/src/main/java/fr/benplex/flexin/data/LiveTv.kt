@@ -236,8 +236,20 @@ object LiveTv {
      */
     suspend fun stream(id: Int): Flux {
         val l = json.decodeFromString<Lecture>(call("POST", "/lecture", json.encodeToString(LectureBody.serializer(), LectureBody(id, direct = true))))
-        return if (l.direct && l.url.startsWith("http")) Flux(l.url, l.headers) else Flux(origin + l.url)
+        if (l.direct && l.url.startsWith("http")) return Flux(l.url, l.headers)
+        // Téléphone : jamais de relais par le NAS, la chaîne doit être lue par la connexion (l'IP) de l'appareil
+        if (appareilSeulement) throw IOException("Cette chaîne passe par le serveur : indisponible sur téléphone.")
+        return Flux(origin + l.url)
     }
+
+    /** Vrai sur téléphone : seules les sources en lecture directe (IP de l'appareil) peuvent être regardées. */
+    var appareilSeulement = false
+
+    /** Cette chaîne est-elle lue par la connexion de l'appareil (lecture directe activée pour sa source) ? */
+    suspend fun lectureParAppareil(id: Int): Boolean = runCatching {
+        val l = json.decodeFromString<Lecture>(call("POST", "/lecture", json.encodeToString(LectureBody.serializer(), LectureBody(id, direct = true))))
+        l.direct && l.url.startsWith("http")
+    }.getOrDefault(false)
 
     fun reset() { etat = null; chaines = null; guide.clear(); zapping = emptyList(); categorie = null; derniere = null }
 }

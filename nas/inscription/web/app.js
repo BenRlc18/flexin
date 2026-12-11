@@ -483,6 +483,8 @@ function topbar(active) {
       estAdmin() ? h('a', { href: '#/dashboard', onclick: close }, icon('dash'), 'Dashboard') : null,
       h('a', { href: '#/parametres', onclick: close }, icon('gear'), 'Paramètres'),
       h('a', { href: '#/compte', onclick: close }, icon('user'), 'Compte'),
+      S.enfant ? null : h('a', { href: '#/lien', onclick: close }, icon('cast'), 'Connecter une TV'),
+      h('button', { type: 'button', onclick: () => { close(); tutoriel(); } }, icon('info'), 'Tutoriel'),
       h('button', { type: 'button', onclick: () => { close(); logout(); } }, icon('logout'), 'Se déconnecter'));
     bar.append(menu);
     setTimeout(() => document.addEventListener('click', outside, true));
@@ -532,7 +534,7 @@ async function route() {
   const parts = path.split('/').filter(Boolean);
   const q = new URLSearchParams(query || '');
   const open = ['connexion', 'inscription'].includes(parts[0]);
-  if (!S.token && !open) return go('#/connexion');
+  if (!S.token && !open) { if (parts[0] === 'lien') { try { sessionStorage.setItem('flexin.apres', hash); } catch {} } return go('#/connexion'); }
   if (S.token && open) return go('#/');
   document.title = 'Flexin';
   const restore = () => { const y = scrolls.get(hash); window.scrollTo(0, y || 0); };
@@ -541,7 +543,7 @@ async function route() {
       case '':
         // « Qui regarde ? » une fois par visite (passé tout seul s'il n'y a qu'un profil)
         if (S.isDefault && !profilChoisi) return go('#/profils?auto=1');
-        await homePage(restore); invitationInstall(); nouvellesDemandes(); break;
+        await homePage(restore); tutoSiPremiere(); invitationInstall(); nouvellesDemandes(); break;
       case 'profils': await whoPage(q.get('auto') === '1'); break;
       case 'profil': await profileEditPage(parts[1] === 'nouveau' ? null : parts[1]); break;
       case 'films': case 'series': case 'animation': case 'maliste': await sectionPage(parts[0], restore); break;
@@ -551,6 +553,7 @@ async function route() {
       case 'direct': if (parts[1]) await livePlayerPage(parts[1]); else await livePage(); break;
       case 'parametres': settingsPage(); break;
       case 'compte': accountPage(); break;
+      case 'lien': await lienPage(q.get('code')); break;
       case 'dashboard': if (estAdmin()) await dashboardPage(q.get('onglet')); else go('#/'); break;
       case 'connexion': loginPage(); break;
       case 'inscription': registerPage(); break;
@@ -1905,7 +1908,7 @@ async function tvAdminBlock() {
     let type = sv.type || 'xtream';
     const typeSeg = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Type de source' });
     const epgIn = h('input', { value: sv.epg || '', placeholder: 'facultatif : lien du guide XMLTV (sinon celui de la liste)', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Lien du guide' });
-    const nom = h('input', { value: sv.nom || '', placeholder: 'ex. Maison, Salon…', maxlength: 40, autocomplete: 'off', 'aria-label': 'Nom du serveur' });
+    const nom = h('input', { value: sv.nom || '', placeholder: 'ex. Maison, Charles…', maxlength: 40, autocomplete: 'off', 'aria-label': 'Nom du serveur' });
     const server = h('input', { value: sv.server || '', placeholder: 'http://serveur.exemple:8080', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Adresse du serveur' });
     const pw = h('input', { type: 'password', placeholder: sv.password ? 'inchangé' : 'vide : chaque compte entre le sien', autocomplete: 'new-password', 'aria-label': 'Mot de passe commun' });
     // Xtream standard : chaque ligne a son identifiant ET son mot de passe. Mot de passe commun seulement si le
@@ -1979,8 +1982,8 @@ async function tvAdminBlock() {
   return box;
 }
 
-// ---------- Dashboard (admins seulement ; le serveur refuse les autres) ----------
-const ADMIN_IDS = []; // identifiants Jellyfin des admins (raccourci du menu ; le serveur vérifie lui-même)
+// ---------- Dashboard (les admins seulement ; le serveur refuse les autres) ----------
+const ADMIN_IDS = []; // identifiants Jellyfin des admins;
 const estAdmin = () => S.isDefault && !S.enfant && ADMIN_IDS.includes(S.compte?.id);
 async function adApi(method, path, body) {
   let r;
@@ -2027,7 +2030,7 @@ async function dashboardPage(onglet) {
     let l;
     try { l = (await adApi('GET', '/demandes')).demandes || []; } catch (e) { return fill(demBox, h('p', { class: 'err' }, e.message)); }
     compter(l.length);
-    if (!l.length) return fill(demBox, h('p', { class: 'empty' }, 'Aucune demande en attente. Les nouvelles demandes de Flexin arrivent ici (et en notification sur le téléphone de l’admin).'));
+    if (!l.length) return fill(demBox, h('p', { class: 'empty' }, 'Aucune demande en attente. Les nouvelles demandes de Flexin arrivent ici (et en notification sur l’iPhone de Ben).'));
     fill(demBox, ...l.map(r => {
       const carte = h('div', { class: 'dsh-dem' },
         h('div', { class: 'img' }, imgOr(r.affiche, r.titre)),
@@ -2134,7 +2137,7 @@ async function compteSheet(id, recharger) {
   try { c = await adApi('GET', `/compte/${id}`); } catch (e) { return toastG(e.message); }
   const info = h('p', { class: 'dem-msg', hidden: true });
   const dire = (m) => { info.textContent = m; info.hidden = false; };
-  const noteChamp = h('input', { type: 'text', maxlength: 200, placeholder: 'Ex. : ami de la famille, 2 TV au salon', class: 'dsh-input', value: c.note || '' });
+  const noteChamp = h('input', { type: 'text', maxlength: 200, placeholder: 'Ex. : ami de Ben, 2 TV au salon', class: 'dsh-input', value: c.note || '' });
   const sous = [c.admin ? 'Admin' : null, c.invitation ? `Invité${c.invitation.par ? ' par ' + c.invitation.par : ''} · code ${c.invitation.code}` : null, c.creeLe ? `créé le ${dateJf(c.creeLe).toLocaleDateString('fr-FR')}` : null].filter(Boolean).join(' · ');
   const apps = c.appareils.map(a => h('div', { class: 'dsh-app' },
     h('span', { class: 'pastille ' + (a.enLecture ? 'ok' : 'gris') }),
@@ -2232,6 +2235,129 @@ async function journalSheet() {
   } catch (e) { fill(liste, h('p', { class: 'err' }, e.message)); }
 }
 
+// ---------- Guide de démarrage (comme dans l'appli TV) : à la première utilisation de chaque profil sur cet appareil, puis depuis le menu du profil ----------
+const TUTO_PAGES = [
+  ['Profils', 'Un profil pour chacun',
+    ['Au lancement, **« Qui regarde ? »** te laisse choisir ton profil. Chaque personne de la maison a le sien : sa liste, ses suggestions, sa progression.',
+     'Un **profil enfant** (badge ENFANT) ne montre que des dessins animés adaptés aux plus petits.'],
+    'Dans **Paramètres**, rubrique Profil : « Lancer ce profil à l’ouverture » évite de choisir à chaque fois sur cet appareil.'],
+  ['Accueil', 'Reprendre où tu t’es arrêté',
+    ['La rangée **« Continuer à regarder »** te ramène exactement là où tu en étais, sur tous tes écrans (site et appli TV).',
+     'Un titre ne t’intéresse plus ? Le **bouton de retrait** sur l’affiche l’enlève de la rangée.'],
+    'Retirer de « Continuer à regarder » ne supprime ni le film ni la série, il disparaît juste de cette rangée.'],
+  ['Tops et tendances', 'Les tops et les tendances',
+    ['**Top 10** : les titres les plus regardés sur le serveur, numérotés de 1 à 10.',
+     '**Tendances** : le carrousel en haut de chaque rubrique met en avant ce qui monte en ce moment.'],
+    'Chaque rubrique (Films, Séries, Animation) a ses propres tops et tendances.'],
+  ['Pour toi', 'Des idées pour ce soir',
+    ['**« Vous pourriez aimer… »** s’appuie sur ce que tu as regardé ces derniers mois.',
+     '**« Ce soir on regarde… »** te tire 20 titres au hasard chaque jour à 9 h, sans rien que tu aies vu récemment.'],
+    'Une nouvelle sélection chaque matin : reviens demain pour d’autres idées.'],
+  ['Parcourir', 'Trouver exactement ce que tu veux',
+    ['Choisis **« Tous les films »** pour voir toute la bibliothèque, ou un **genre** dans le menu déroulant.',
+     'Le menu **« Qualité »** se coche : **IMAX**, **4K**, **1080p**, seuls ou ensemble. « Trier par » range par titre, date ou note.'],
+    'La Recherche accepte un titre, un acteur ou un genre.'],
+  ['Demandes', 'Un film manque ? Demande-le',
+    ['Dans la **Recherche**, si un titre n’est pas dans la bibliothèque, tu peux le **demander** d’un clic.',
+     'Il est **ajouté** à la bibliothèque dès que possible. **Tu es prévenu** quand ta demande est ajoutée, et tu retrouves toutes tes demandes dans la section « Demandes ».'],
+    'Les demandes ne sont pas disponibles sur les profils enfants.'],
+  ['Fiche', 'Ma liste, bandes-annonces et plus',
+    ['Sur la fiche d’un titre : **Lecture**, **Bande-annonce**, **Ma liste** (pour le retrouver vite) et les versions disponibles.',
+     'Choisis la **langue** et les **sous-titres** avant de lancer, ou pendant la lecture.'],
+    'Ajoute à « Ma liste » ce que tu veux voir plus tard : une rubrique dédiée t’attend dans le menu.'],
+  ['Fin', 'Ce guide reste à portée de main',
+    ['Tu peux le revoir quand tu veux : ouvre le **menu de ton profil** (en haut à droite), puis choisis **« Tutoriel »**.',
+     '**Profite bien et bon visionnage !** 🍿'],
+    'Le guide s’affiche une seule fois par profil, à la première utilisation.'],
+];
+const tutoCle = () => 'tuto.' + S.uid;
+const tutoVu = () => !!store.get(tutoCle());
+// Texte avec **gras**, sans HTML injecté
+function gras(txt) { return txt.split('**').map((p, i) => i % 2 ? h('b', null, p) : p); }
+function tutoriel() {
+  if (document.querySelector('.tuto-sheet')) return;
+  const peutDemander = S.isDefault && !S.enfant;
+  const pages = TUTO_PAGES.filter(p => p[0] !== 'Demandes' || peutDemander);
+  let i = 0;
+  const voile = h('div', { class: 'pwa-voile' });
+  const sheet = h('div', { class: 'pwa-sheet tuto-sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Guide de démarrage' });
+  const fermer = () => {
+    store.set(tutoCle(), 1);
+    sheet.classList.add('sort'); voile.classList.add('sort');
+    setTimeout(() => { sheet.remove(); voile.remove(); }, 280);
+    document.removeEventListener('keydown', touche);
+  };
+  const touche = (e) => { if (e.key === 'Escape') fermer(); else if (e.key === 'ArrowRight') aller(1); else if (e.key === 'ArrowLeft') aller(-1); };
+  const aller = (d) => { const n = i + d; if (n < 0) return; if (n >= pages.length) return fermer(); i = n; dessiner(); };
+  voile.onclick = fermer;
+  function dessiner() {
+    const [etape, titre, paras, astuce] = pages[i];
+    const dernier = i === pages.length - 1;
+    const suivant = h('button', { class: 'pill primary', type: 'button', onclick: () => aller(1) }, dernier ? 'Terminer' : 'Suivant');
+    fill(sheet,
+      h('div', { class: 'pwa-poign', 'aria-hidden': 'true' }),
+      h('div', { class: 'tuto-etape' }, `${i + 1} / ${pages.length} · ${etape}`),
+      h('div', { class: 'pwa-titre' }, titre),
+      ...paras.map(p => h('p', { class: 'pwa-txt' }, ...gras(p))),
+      h('p', { class: 'tuto-astuce' }, '💡 ', ...gras(astuce)),
+      h('div', { class: 'tuto-points', 'aria-hidden': 'true' }, ...pages.map((_, k) => h('i', { class: k === i ? 'on' : '' }))),
+      h('div', { class: 'tuto-btns' },
+        i > 0 ? h('button', { class: 'pill', type: 'button', onclick: () => aller(-1) }, 'Précédent') : h('button', { class: 'pwa-tard', type: 'button', onclick: fermer }, 'Passer'),
+        suivant));
+    suivant.focus();
+  }
+  dessiner();
+  document.addEventListener('keydown', touche);
+  cleanups.push(() => { sheet.remove(); voile.remove(); document.removeEventListener('keydown', touche); });
+  document.body.append(voile, sheet);
+}
+// Première fois sur ce profil : le guide s'ouvre sur l'accueil, une fois les annonces de demandes fermées
+function tutoSiPremiere() {
+  if (!S.token || !S.uid || tutoVu()) return;
+  const page = location.hash;
+  let essais = 0;
+  const t = setInterval(() => {
+    if (location.hash !== page || ++essais > 30 || tutoVu()) return clearInterval(t);
+    if (document.querySelector('.pwa-sheet')) return;
+    clearInterval(t); tutoriel();
+  }, 1200);
+  cleanups.push(() => clearInterval(t));
+}
+
+// ---------- Connecter un appareil (TV) avec un code : la TV affiche un code, on le valide ici (Quick Connect de Jellyfin) ----------
+async function lienPage(codeInitial) {
+  const msg = h('p', { class: 'msg', hidden: true });
+  const dire = (m, bon) => { msg.textContent = m; msg.className = 'msg ' + (bon ? 'good' : 'bad'); msg.hidden = false; };
+  const code = h('input', { id: 'lien-code', inputmode: 'numeric', autocomplete: 'off', maxlength: 6, placeholder: '123456', value: (codeInitial || '').replace(/\D/g, '').slice(0, 6), 'aria-label': 'Code affiché sur la TV' });
+  const btn = pill('Autoriser cet appareil', 'check', null, 'primary'); btn.type = 'submit';
+  const form = h('form', { class: 'setting', onsubmit: async (e) => {
+    e.preventDefault();
+    const c = code.value.replace(/\D/g, '');
+    if (c.length !== 6) return dire('Entre les 6 chiffres affichés sur la TV.');
+    btn.disabled = true; msg.hidden = true;
+    try {
+      // Le code autorise l'appareil à se connecter au COMPTE principal (pas à un profil enfant)
+      const r = await fetch(`${S.server}/QuickConnect/Authorize?code=${enc(c)}`, { method: 'POST', headers: { Authorization: authHeader(S.compte?.token || S.token), Accept: 'application/json' } });
+      if (r.ok) { code.value = ''; dire('C’est fait : la TV se connecte à ton compte.', true); }
+      else if (r.status === 404) dire('Code introuvable ou expiré. Vérifie les chiffres, ou demande un nouveau code sur la TV.');
+      else if (r.status === 401 || r.status === 403) dire('Ce compte ne peut pas autoriser d’appareil.');
+      else dire(`Impossible d’autoriser (erreur ${r.status}).`);
+    } catch { dire('Le serveur ne répond pas. Vérifie ta connexion.'); }
+    btn.disabled = false;
+  } },
+    h('span', { class: 'lbl' }, 'Code affiché sur la TV'),
+    h('span', { class: 'hint' }, 'Sur la TV : Flexin, page de connexion, « Se connecter avec un code ». Tu peux aussi scanner le QR code avec ton téléphone.'),
+    h('div', { class: 'field' }, h('div', { class: 'input' }, code)),
+    msg, h('div', null, btn));
+  mount(topbar(''), h('main', { class: 'form-page' },
+    h('div', null, h('button', { class: 'back', type: 'button', 'aria-label': 'Retour', onclick: () => history.length > 1 ? history.back() : go('#/') }, icon('back'))),
+    h('h1', null, 'Connecter une TV'),
+    S.enfant ? h('p', { class: 'muted' }, 'Un profil enfant ne peut pas connecter d’appareil. Choisis ton profil principal.') : form,
+    h('p', { class: 'muted' }, 'N’autorise qu’un code que tu vois sur TON écran : celui qui l’a sous les yeux aura accès à ton compte.')));
+  document.title = 'Connecter une TV · Flexin';
+  if (!S.enfant) code.focus();
+}
+
 // ---------- Paramètres ----------
 function settingsPage() {
   const seg = (key, def, opts) => {
@@ -2257,7 +2383,7 @@ function settingsPage() {
         return reglage('Lancer ce profil à l’ouverture', 'Passe directement sur ce profil sans afficher « Qui regarde ? ».', box);
       })() : null,
       S.isDefault ? reglage('Profils', 'Changer de profil ou en gérer.', h('div', null, pill('Changer de profil', 'user', () => go('#/profils')))) : null,
-      reglage('Compte', `Connecté en tant que ${S.userName}. Mot de passe et déconnexion.`, h('div', { class: 'rg-btns' }, pill('Mon compte', 'user', () => go('#/compte')), pill('Se déconnecter', 'logout', logout)))),
+      reglage('Compte', `Connecté en tant que ${S.userName}. Mot de passe et déconnexion.`, h('div', { class: 'rg-btns' }, pill('Mon compte', 'user', () => go('#/compte')), S.enfant ? null : pill('Connecter une TV', 'cast', () => go('#/lien')), pill('Se déconnecter', 'logout', logout)))),
     appareil: h('div', { class: 'rg-pane' },
       reglage('Ce navigateur', `Flexin web ${VERSION} · serveur ${S.server.replace(/^https?:\/\//, '')}`),
       reglage('Appli TV', 'Flexin existe aussi en appli Android TV, avec la TV en direct.')),
@@ -2368,7 +2494,8 @@ function loginPage() {
       S.compte = { id: r.User.Id, nom: r.User.Name, token: r.AccessToken };
       profilChoisi = false;
       cache.clear();
-      go(S.isDefault ? '#/profils?auto=1' : '#/');
+      let apres = null; try { apres = sessionStorage.getItem('flexin.apres'); sessionStorage.removeItem('flexin.apres'); } catch {}
+      go(apres || (S.isDefault ? '#/profils?auto=1' : '#/'));
     } catch (err) {
       msg.textContent = err.status === 401 ? 'Nom d’utilisateur ou mot de passe incorrect.' : err.message; msg.hidden = false;
       btn.disabled = false; btn.textContent = 'Se connecter';
